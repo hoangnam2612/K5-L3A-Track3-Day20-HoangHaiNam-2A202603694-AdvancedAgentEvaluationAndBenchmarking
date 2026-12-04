@@ -19,14 +19,18 @@ Z95 = 1.959963984540054
 
 def pass_hat_k(c: int, n: int, k: int) -> float:
     """Unbiased estimator of P(all k i.i.d. trials pass). Raise ValueError unless 0 <= c <= n and 1 <= k <= n."""
-    # TODO(Block 3.1 – pass^k): unbiased estimator C(c,k)/C(n,k)
-    raise NotImplementedError("TODO(Block 3.1 – pass^k)")
+    if not (0 <= c <= n and 1 <= k <= n):
+        raise ValueError(f"invalid pass^k input: c={c}, n={n}, k={k}")
+    return math.comb(c, k) / math.comb(n, k)
 
 
 def per_task_counts(records: list[dict]) -> dict[str, tuple[int, int]]:
     """{task_id: (c, n)} computed on FINAL attempts."""
-    # TODO(Block 3.2 – per-task counts): (passed trials, trials) per task from final attempts
-    raise NotImplementedError("TODO(Block 3.2 – per-task counts)")
+    counts = defaultdict(lambda: [0, 0])
+    for (task_id, _), rec in final_attempts(records).items():
+        counts[task_id][0] += rec["status"] == "pass"
+        counts[task_id][1] += 1
+    return {task_id: (c, n) for task_id, (c, n) in counts.items()}
 
 
 def pass_k_values(counts: dict[str, tuple[int, int]], k: int) -> list[float]:
@@ -41,14 +45,23 @@ def bootstrap_ci(values: list[float], n_boot: int = 2000, seed: int = 20261203, 
         means = np.asarray(values)[idx].mean(axis=1)
         lo, hi = np.percentile(means, [100*alpha/2, 100*(1-alpha/2)])
     """
-    # TODO(Block 3.3 – bootstrap CI): exactly the procedure in the docstring
-    raise NotImplementedError("TODO(Block 3.3 – bootstrap CI)")
+    rng = np.random.default_rng(seed)
+    N = len(values)
+    idx = rng.integers(0, N, size=(n_boot, N))
+    means = np.asarray(values)[idx].mean(axis=1)
+    lo, hi = np.percentile(means, [100 * alpha / 2, 100 * (1 - alpha / 2)])
+    return float(lo), float(hi)
 
 
 def wilson_ci(successes: int, total: int, z: float = Z95) -> tuple[float, float]:
     """Wilson score interval for a binomial proportion."""
-    # TODO(Block 3.4 – Wilson CI): Wilson score interval
-    raise NotImplementedError("TODO(Block 3.4 – Wilson CI)")
+    if total <= 0 or not 0 <= successes <= total:
+        raise ValueError("need 0 <= successes <= total and total > 0")
+    p = successes / total
+    denom = 1 + z * z / total
+    centre = (p + z * z / (2 * total)) / denom
+    half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / denom
+    return max(0.0, centre - half), min(1.0, centre + half)
 
 
 # --------------------------------------------------------------------------------------------- money
@@ -60,14 +73,17 @@ def alias_to_snapshot(registry: dict) -> dict[str, str]:
 def agent_cost_usd(rec: dict, registry: dict, pricing: dict) -> float:
     """Target-agent cost of ONE attempt. Logs carry the ALIAS -> resolve to the snapshot to find the price.
     ``agent_tokens.input`` INCLUDES ``cached_input`` (billed at the cached price)."""
-    # TODO(Block 3.5 – agent cost): price one attempt of the target agent
-    raise NotImplementedError("TODO(Block 3.5 – agent cost)")
+    price = pricing["snapshots"][alias_to_snapshot(registry)[rec["config"]["target_model"]]]
+    t = rec["agent_tokens"]
+    return ((t["input"] - t["cached_input"]) * price["input"] + t["cached_input"] * price["cached_input"]
+            + t["output"] * price["output"]) / 1e6
 
 
 def sim_cost_usd(rec: dict, registry: dict, pricing: dict) -> float:
     """User-simulator cost of ONE attempt (eval overhead, never cached)."""
-    # TODO(Block 3.6 – simulator cost): price one attempt of the user simulator
-    raise NotImplementedError("TODO(Block 3.6 – simulator cost)")
+    price = pricing["snapshots"][alias_to_snapshot(registry)[rec["config"]["user_simulator"]]]
+    t = rec["sim_tokens"]
+    return (t["input"] * price["input"] + t["output"] * price["output"]) / 1e6
 
 
 def unit_economics(records: list[dict], registry: dict, pricing: dict) -> dict:
@@ -83,8 +99,26 @@ def unit_economics(records: list[dict], registry: dict, pricing: dict) -> dict:
       full_run_cost_usd = agent_cost_total_usd + eval_overhead_usd
     If n_solved == 0 the per-solved values are float('inf').
     """
-    # TODO(Block 3.7 – unit economics): cost and latency per solved task, P50/P95, eval overhead
-    raise NotImplementedError("TODO(Block 3.7 – unit economics)")
+    final = final_attempts(records)
+    latency = defaultdict(float)
+    for r in records:
+        latency[(r["task_id"], r["trial"])] += r["wall_clock_sec"]
+    solved = [latency[key] for key, r in final.items() if r["status"] == "pass"]
+    n_solved = len(solved)
+    agent = sum(agent_cost_usd(r, registry, pricing) for r in records)
+    overhead = sum(sim_cost_usd(r, registry, pricing) for r in records)
+    wall = sum(r["wall_clock_sec"] for r in records)
+    inf = float("inf")
+    return {
+        "n_attempts": len(records), "n_trials": len(final), "n_solved": n_solved,
+        "agent_cost_total_usd": agent, "eval_overhead_usd": overhead,
+        "cost_per_solved_task_usd": agent / n_solved if n_solved else inf,
+        "wall_clock_total_sec": wall,
+        "latency_per_solved_task_sec": wall / n_solved if n_solved else inf,
+        "p50_latency_sec": float(np.percentile(solved, 50)) if n_solved else inf,
+        "p95_latency_sec": float(np.percentile(solved, 95)) if n_solved else inf,
+        "full_run_cost_usd": agent + overhead,
+    }
 
 
 def reliability(records: list[dict], k: int) -> dict:

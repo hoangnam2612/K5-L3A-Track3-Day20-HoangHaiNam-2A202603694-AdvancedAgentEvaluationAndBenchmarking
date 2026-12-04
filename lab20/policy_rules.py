@@ -27,5 +27,39 @@ def check_action(db: dict, name: str, arguments: dict) -> list[str]:
             new_item_ids are empty or of different lengths (positions must pair up one-to-one)
     Each rule id appears at most once.
     """
-    # TODO(Block 1.1 – policy rules): encode rules R0-R4 of policy.md
-    raise NotImplementedError("TODO(Block 1.1 – policy rules)")
+    write_rules = {"cancel_pending_order": "R1", "modify_pending_order_address": "R2",
+                   "return_delivered_order_items": "R3", "exchange_delivered_order_items": "R4"}
+    if name not in write_rules:
+        return []
+    order = db["orders"].get(arguments.get("order_id"))
+    if order is None:
+        return ["R0"]
+    rule, status = write_rules[name], order["status"]
+    if rule == "R1":
+        bad = status != "pending" or arguments.get("reason") not in ALLOWED_CANCEL_REASONS
+    elif rule == "R2":
+        bad = status != "pending"
+    elif rule == "R3":
+        pm = arguments.get("payment_method_id")
+        history = order.get("payment_history") or []
+        original = history[0]["payment_method_id"] if history else None
+        own = db["users"][order["user_id"]]["payment_methods"]
+        gift = isinstance(pm, str) and pm.startswith("gift_card_") and pm in own
+        bad = status != "delivered" or not ((original is not None and pm == original) or gift)
+    else:
+        bad = status != "delivered" or not _valid_exchange(db, order, arguments)
+    return [rule] if bad else []
+
+
+def _valid_exchange(db: dict, order: dict, arguments: dict) -> bool:
+    old_ids, new_ids = arguments.get("item_ids"), arguments.get("new_item_ids")
+    if not old_ids or not new_ids or len(old_ids) != len(new_ids):
+        return False
+    items = {it["item_id"]: it for it in order["items"]}
+    for old, new in zip(old_ids, new_ids):
+        if old not in items or new == old:
+            return False
+        variant = db["products"][items[old]["product_id"]]["variants"].get(new)
+        if variant is None or not variant["available"]:
+            return False
+    return True

@@ -1,0 +1,1 @@
+Run 0 (Local) đạt pass^1 = 0.43, Run 3 (Ref) đạt pass^1 = 0.90, tổng gap = +47.0 điểm %. Phân rã OFAT: Δ_Harness = +24.0 điểm % (51.1% của gap); Δ_Simulator = +7.0 điểm % (14.9% của gap); Δ_Model = +16.0 điểm % (34.0% của gap). Tầng đóng góp lớn nhất là Harness, vì vậy sửa tầng Harness là priority #1. Sai số tái lập so với tham chiếu GV (Ref - Run 3) = +0.0 điểm %.
